@@ -1,0 +1,778 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Gojo">
+<meta name="theme-color" content="#0b0f1a">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Gojo</title>
+<style>
+:root{--bg:#0b0f1a;--panel:#131a2b;--panel2:#18223a;--line:#22304d;--text:#e8edf8;--mute:#8a96b0;--acc:hsl(28 95% 58%);--acc2:hsl(178 90% 62%);--red:#ff5c6c;--r:16px;--depth:.6;--blur:12px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;outline:none;transition:border-color .2s,box-shadow .2s}
+input:focus,select:focus,textarea:focus{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 25%,transparent)}
+
+/* ambient graphics */
+.ambient{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+.ambient i{position:absolute;width:60vmax;height:60vmax;border-radius:50%;filter:blur(64px);opacity:.3;background:radial-gradient(circle,var(--acc),transparent 60%);animation:drift 24s ease-in-out infinite alternate}
+.ambient i:nth-child(2){background:radial-gradient(circle,var(--acc2),transparent 60%);left:40%;top:30%;animation-duration:30s}
+.ambient i:nth-child(3){background:radial-gradient(circle,#8b5cf6,transparent 60%);left:-14%;top:55%;animation-duration:36s}
+@keyframes drift{from{transform:translate3d(-8vw,-4vh,0) scale(1)}to{transform:translate3d(10vw,6vh,0) scale(1.15)}}
+body.noambient .ambient{display:none}
+
+/* top bar */
+.top{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--line);background:rgba(11,15,26,.7);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.brand{font-weight:800;font-size:20px;display:flex;align-items:center;gap:8px;letter-spacing:.3px}
+.brand .dot{width:10px;height:10px;border-radius:50%;background:var(--acc);box-shadow:0 0 14px var(--acc)}
+.pill{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 12px 6px 9px;font-size:13px;box-shadow:0 calc(3px*var(--depth)) 0 rgba(0,0,0,.35);cursor:pointer}
+.pill .led{width:9px;height:9px;border-radius:50%;background:var(--mute);transition:background .4s,box-shadow .4s}
+.pill[data-state=on] .led{background:#3ddc97;box-shadow:0 0 10px #3ddc97}
+.pill[data-state=warn] .led{background:#ffb020;box-shadow:0 0 10px #ffb020}
+
+/* stage and sliding views */
+.stage{position:relative;z-index:1;flex:1;overflow:hidden;touch-action:pan-y}
+.view{position:absolute;inset:0;display:flex;flex-direction:column;transition:transform .5s cubic-bezier(.2,.8,.2,1),opacity .35s ease;will-change:transform}
+.view:not(.on){pointer-events:none}
+.scroll{flex:1;overflow-y:auto;padding:14px 12px 16px;-webkit-overflow-scrolling:touch}
+.note{font-size:12.5px;color:var(--mute);margin:6px 2px}
+.center{text-align:center}
+
+/* tabs with gliding indicator */
+.tabs{position:relative;z-index:2;display:grid;grid-template-columns:repeat(5,1fr);padding:6px 8px;background:rgba(10,14,24,.8);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line)}
+.tabs button{position:relative;z-index:1;background:none;border:0;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 0;transition:color .3s}
+.tabs button.on{color:var(--text)}
+.tabs button span{font-size:19px;line-height:1.1}
+.tabs button small{font-size:11px}
+.ind{position:absolute;z-index:0;top:6px;left:8px;width:calc((100% - 16px)/5);height:calc(100% - 12px);border-radius:14px;background:linear-gradient(180deg,var(--panel2),var(--panel));box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 calc(4px*var(--depth)) 12px rgba(0,0,0,.4);transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+
+/* 3D controls */
+.btn3d,.round3d{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:14px;padding:10px 14px;color:var(--text);box-shadow:0 calc(4px*var(--depth)) 0 rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.12);transition:transform .1s,box-shadow .15s,filter .2s;cursor:pointer}
+.btn3d:hover{filter:brightness(1.08)}
+.btn3d:active,.round3d:active{transform:translateY(calc(3px*var(--depth)));box-shadow:0 1px 0 rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.08)}
+.btn3d.sm{padding:6px 10px;font-size:13px;border-radius:11px}
+.btn3d.danger{color:#ffb3bb}
+.round3d{width:44px;height:44px;border-radius:50%;font-size:18px;padding:0;flex:0 0 auto}
+.round3d.live{border-color:var(--red);box-shadow:0 0 0 3px rgba(255,92,108,.35)}
+.act3d{background:linear-gradient(180deg,var(--acc),color-mix(in srgb,var(--acc) 65%,black));color:#1a1000;font-weight:800;border:0;border-radius:14px;min-width:88px;height:44px;flex:0 0 auto;box-shadow:0 calc(4px*var(--depth)) 0 rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.3);transition:transform .1s,background .3s}
+.act3d:active{transform:translateY(calc(3px*var(--depth)))}
+.act3d.stop{background:linear-gradient(180deg,#ff7b86,#d9414f);color:#fff}
+.row3{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.row3 > *{flex:1}
+
+/* glass cards */
+.glass{background:rgba(19,26,43,.62);border:1px solid var(--line);backdrop-filter:blur(var(--blur));-webkit-backdrop-filter:blur(var(--blur));border-radius:var(--r);padding:14px;margin-bottom:12px;box-shadow:0 calc(8px*var(--depth)) 24px rgba(0,0,0,.25)}
+.glass h3{margin:0 0 8px;font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--acc)}
+.field{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:10px 0}
+.field > label{font-size:14px;flex:0 0 auto}
+.field select,.field input[type=range]{width:58%}
+.field input[type=text]{width:58%}
+
+/* 3D toggle */
+.switch{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0;cursor:pointer;font-size:14px}
+.switch input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.switch .track{width:52px;height:30px;border-radius:30px;background:var(--bg);box-shadow:inset 0 2px 5px rgba(0,0,0,.6);position:relative;transition:background .35s;flex:0 0 auto}
+.switch .track i{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#cfd8ea 60%,#8a96b0);box-shadow:0 calc(3px*var(--depth)) 6px rgba(0,0,0,.5);transition:transform .4s cubic-bezier(.3,1.3,.5,1)}
+.switch input:checked + .track{background:linear-gradient(90deg,var(--acc),var(--acc2))}
+.switch input:checked + .track i{transform:translateX(22px)}
+.switch input:focus-visible + .track{outline:2px solid var(--acc2);outline-offset:2px}
+
+/* 3D sliders */
+input[type=range]{-webkit-appearance:none;appearance:none;height:8px;border-radius:8px;background:linear-gradient(90deg,var(--acc),var(--acc2));box-shadow:inset 0 1px 3px rgba(0,0,0,.5);border:0;padding:0}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#cfd8ea 60%,#8a96b0);box-shadow:0 calc(2px*var(--depth)) 6px rgba(0,0,0,.5)}
+
+/* bars and stats */
+.bar{height:10px;border-radius:10px;background:var(--panel2);box-shadow:inset 0 1px 3px rgba(0,0,0,.5);overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .6s cubic-bezier(.2,.8,.2,1)}
+.kv{display:grid;grid-template-columns:90px 1fr auto;gap:10px;align-items:center;margin:8px 0;font-size:14px}
+.kv em{font-style:normal;color:var(--mute);font-size:12.5px}
+.stat-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+.stat{background:var(--bg);border-radius:14px;padding:10px;text-align:center;box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+.stat b{display:block;font-size:20px}
+.stat small{color:var(--mute);font-size:11px}
+.list{list-style:none;padding:0;margin:0}
+.list li{background:var(--bg);border-radius:12px;padding:10px 12px;margin-bottom:8px;display:flex;flex-direction:column}
+.list li small{color:var(--mute)}
+
+/* chat */
+.msg{max-width:90%;padding:11px 14px;border-radius:var(--r);margin:0 0 10px;word-wrap:break-word;overflow-wrap:anywhere;animation:msgIn .4s cubic-bezier(.2,.8,.2,1) both}
+@keyframes msgIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+.user{margin-left:auto;background:linear-gradient(180deg,var(--acc2),color-mix(in srgb,var(--acc2) 70%,black));color:#04101f;border-bottom-right-radius:4px;white-space:pre-wrap;box-shadow:0 calc(4px*var(--depth)) 14px rgba(0,0,0,.3)}
+.assistant{margin-right:auto;background:rgba(19,26,43,.8);border:1px solid var(--line);border-bottom-left-radius:4px;box-shadow:0 calc(4px*var(--depth)) 14px rgba(0,0,0,.3)}
+.assistant.typing::after{content:"▍";color:var(--acc);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.assistant.err{border-color:var(--red);color:#ffd0d4}
+.txt{white-space:pre-wrap}
+.codebox{position:relative;margin:8px 0}
+.codebox pre{margin:0;background:#070b14;border:1px solid var(--line);border-radius:12px;padding:12px;overflow-x:auto;font:13px/1.4 ui-monospace,Menlo,monospace;white-space:pre}
+.cp{position:absolute;right:6px;top:6px;font-size:11px;background:var(--panel);color:var(--mute);border:1px solid var(--line);border-radius:8px;padding:3px 7px}
+.via{display:block;font-size:11px;color:var(--mute);margin-top:6px}
+.acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.acts button{background:var(--bg);color:var(--mute);border:1px solid var(--line);border-radius:10px;padding:4px 9px;font-size:12px;cursor:pointer}
+.empty{color:var(--mute);text-align:center;margin-top:50px;padding:0 20px}
+.empty .hero{font-size:26px;font-weight:800;color:var(--text);margin-bottom:6px}
+.dock{padding:10px 12px calc(8px);border-top:1px solid var(--line);background:rgba(11,15,26,.75);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.composer{display:flex;gap:8px;align-items:flex-end}
+textarea{resize:none;max-height:140px;border-radius:var(--r);padding:11px 13px}
+.meta{font-size:11px;color:var(--mute);margin-top:6px;text-align:center}
+
+/* library */
+.toolbar{display:flex;gap:8px;padding:12px 12px 6px}
+.libitem{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:rgba(19,26,43,.7);border:1px solid var(--line);margin-bottom:10px;box-shadow:0 calc(4px*var(--depth)) 12px rgba(0,0,0,.25);transition:transform .25s cubic-bezier(.2,.8,.2,1),border-color .3s}
+.libitem:active{transform:scale(.985)}
+.libitem.on{border-color:var(--acc)}
+.libitem b{display:block;font-size:15px}
+.libitem small{color:var(--mute);font-size:12px}
+.libitem .la{display:flex;gap:6px;flex-wrap:wrap}
+
+/* agents */
+.agentgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.agentcard{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:14px;min-height:112px;border-radius:18px}
+.agentcard .ic{font-size:30px;line-height:1}
+.agentcard b{font-size:15px}
+.agentcard small{color:var(--mute);font-size:12px;line-height:1.35}
+.agentcard.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset,0 calc(8px*var(--depth)) 26px rgba(0,0,0,.35)}
+
+.steps{margin:8px 0 0 18px;padding:0;font-size:14px;color:var(--text)}
+.steps li{margin:6px 0}
+/* motion and 3D toggles */
+body.no3d{--depth:0}
+body.calm *,body.calm *::before,body.calm *::after{transition-duration:.01s!important;animation:none!important}
+body.calm .ambient{display:none}
+.empty .hero,.brand{animation:none}
+
+.sheet-hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
+
+<header class="top">
+  <div class="brand"><i class="dot"></i>Gojo</div>
+  <span id="status" class="note" style="margin:0 auto 0 12px"></span>
+  <button class="pill" id="pill" data-state="off" aria-label="Connection status"><span class="led"></span><b id="pillTxt">Not connected</b></button>
+</header>
+
+<main class="stage" id="stage">
+  <section class="view" data-view="chat">
+    <div class="scroll" id="chat"></div>
+    <div class="dock">
+      <div class="composer">
+        <button class="round3d" id="mic" aria-label="Voice input">🎙</button>
+        <textarea id="input" rows="1" placeholder="Ask Gojo anything…"></textarea>
+        <button class="act3d" id="act">Send</button>
+      </div>
+      <div class="meta" id="meta"></div>
+    </div>
+  </section>
+
+  <section class="view" data-view="library">
+    <div class="toolbar">
+      <input id="libq" type="search" placeholder="Search your chats">
+      <button class="btn3d" id="newChat">+ New</button>
+    </div>
+    <div class="scroll" id="libList"></div>
+  </section>
+
+  <section class="view" data-view="agents">
+    <div class="scroll">
+      <div class="agentgrid" id="agentGrid"></div>
+      <p class="note" id="agentDesc"></p>
+    </div>
+  </section>
+
+  <section class="view" data-view="network">
+    <div class="scroll">
+      <div class="glass">
+        <h3>Gojo Core</h3>
+        <p class="note" id="netState">Connect Gojo Core in Settings.</p>
+        <div class="stat-row">
+          <div class="stat"><b id="sReq">–</b><small>requests</small></div>
+          <div class="stat"><b id="sLat">–</b><small>avg ms</small></div>
+          <div class="stat"><b id="sThr">–</b><small>throttled</small></div>
+        </div>
+        <div class="kv"><span>Temperature</span><div class="bar"><i id="bTemp"></i></div><em id="vTemp">–</em></div>
+        <div class="kv"><span>Battery</span><div class="bar"><i id="bBatt"></i></div><em id="vBatt">–</em></div>
+        <div class="kv"><span>Guard</span><span></span><em id="vGuard">–</em></div>
+        <div class="row3"><button class="btn3d" id="reconnect">Reconnect</button><button class="btn3d" id="refreshNet">Refresh</button><button class="btn3d" id="pingNet">Measure latency</button></div>
+        <p class="note" id="seenTxt"></p>
+        <div class="bar"><i id="bLat"></i></div>
+        <p class="note" id="latTxt"></p>
+        <p class="note" id="pubTxt"></p>
+      </div>
+      <div class="glass">
+        <h3>Models</h3>
+        <ul class="list" id="modelList"><li><small>Not connected</small></li></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" data-view="settings">
+    <div class="scroll">
+      <div class="glass" id="installCard">
+        <h3>Install on iPhone</h3>
+        <p class="note" id="installState"></p>
+        <ol class="steps">
+          <li>Open this page in <b>Safari</b> (not an in-app browser).</li>
+          <li>Tap the <b>Share</b> button, then <b>Add to Home Screen</b>.</li>
+          <li>Open Gojo from the home screen. It runs full screen and works offline for its own screens.</li>
+        </ol>
+      </div>
+
+      <div class="glass">
+        <h3>Connect Gojo Core</h3>
+        <p class="note">Your Tecno, reached through the tunnel. In Termux run <b>python3 ~/.gojo/core/gojo.py connect --copy</b>, then press Paste here.</p>
+        <input id="coreUrl" type="url" placeholder="https://xxxx.trycloudflare.com" autocomplete="off">
+        <input id="coreKey" type="password" placeholder="API key" autocomplete="off" style="margin-top:8px">
+        <div class="row3"><button class="btn3d" id="pasteCore">Paste</button><button class="btn3d" id="testCore">Test &amp; save</button></div>
+        <p class="note" id="coreMsg"></p>
+      </div>
+
+      <div class="glass">
+        <h3>How Gojo answers</h3>
+        <p class="note">Auto tries Gojo Core first, then cloud, then on-device.</p>
+        <div class="field"><label>Provider</label>
+          <select id="mode">
+            <option value="auto">Auto (fastest available)</option>
+            <option value="core">Gojo Core only</option>
+            <option value="cloud">Cloud only</option>
+            <option value="device">On-device only</option>
+          </select></div>
+        <div class="field"><label>Depth</label>
+          <select id="depth"><option value="quick">Quick</option><option value="balanced">Balanced</option><option value="deep">Deep (step by step)</option></select></div>
+        <div class="field"><label>Format</label>
+          <select id="format"><option value="auto">Auto</option><option value="prose">Prose</option><option value="bullets">Bullets</option><option value="steps">Numbered steps</option></select></div>
+      </div>
+
+      <div class="glass">
+        <h3>Cloud (free tiers)</h3>
+        <p class="note">Keys stay on this device. Groq: console.groq.com · Gemini: aistudio.google.com · OpenRouter: openrouter.ai</p>
+        <div class="field"><label>Service</label>
+          <select id="cloudProvider"><option value="groq">Groq</option><option value="gemini">Google Gemini</option><option value="openrouter">OpenRouter</option></select></div>
+        <div class="field"><label>Model</label><select id="cloudModel"></select></div>
+        <input type="password" id="apiKey" placeholder="API key for this service" autocomplete="off">
+      </div>
+
+      <div class="glass">
+        <h3>On-device</h3>
+        <p class="note">Runs in the browser (WebGPU). Private. The first load downloads the model once.</p>
+        <div class="field"><label>Model</label><select id="localModel"></select></div>
+      </div>
+
+      <div class="glass">
+        <h3>Voice</h3>
+        <label class="switch"><span>Speak replies</span><input type="checkbox" id="tts"><span class="track"><i></i></span></label>
+        <div class="field"><label>Engine</label>
+          <select id="ttsEngine"><option value="system">System voice (instant)</option><option value="neural">Neural voice (natural, one-time download)</option></select></div>
+        <div class="field"><label>Neural voice</label>
+          <select id="neuralVoice"><option value="bm_george">George (British male)</option><option value="bm_lewis">Lewis (British male)</option><option value="am_michael">Michael (American male)</option><option value="am_adam">Adam (American male)</option></select></div>
+        <div class="field"><label>System voice</label><select id="voice"></select></div>
+        <div class="field"><label>Pitch <span id="pv"></span></label><input type="range" id="pitch" min="0.5" max="1.5" step="0.05"></div>
+        <p class="note">Pitch applies to system voices only. Neural voices control speed.</p>
+        <div class="field"><label>Speed <span id="rv"></span></label><input type="range" id="rate" min="0.6" max="1.3" step="0.05"></div>
+        <div class="row3"><button class="btn3d" id="test">Test voice</button><button class="btn3d" id="silence">Stop speaking</button></div>
+      </div>
+
+      <div class="glass">
+        <h3>Look and feel</h3>
+        <div class="field"><label>Theme</label>
+          <select id="theme"><option value="midnight">Midnight</option><option value="strata">Strata (glass)</option><option value="sunset">Sunset</option><option value="mint">Mint</option><option value="mono">Mono</option></select></div>
+        <div class="field"><label>Accent hue <span id="hv"></span></label><input type="range" id="hue" min="0" max="360" step="1"></div>
+        <div class="field"><label>Corner radius <span id="rav"></span></label><input type="range" id="radius" min="0" max="28" step="1"></div>
+        <div class="field"><label>3D depth <span id="dv"></span></label><input type="range" id="depth3d" min="0" max="1" step="0.05"></div>
+        <div class="field"><label>Glass blur <span id="gv"></span></label><input type="range" id="glass" min="0" max="24" step="1"></div>
+        <label class="switch"><span>Animated background</span><input type="checkbox" id="ambient"><span class="track"><i></i></span></label>
+        <label class="switch"><span>3D effects</span><input type="checkbox" id="fx3d"><span class="track"><i></i></span></label>
+        <label class="switch"><span>Reduce motion</span><input type="checkbox" id="reduce"><span class="track"><i></i></span></label>
+      </div>
+
+      <div class="glass">
+        <h3>Library and data</h3>
+        <p class="note">Chats are saved on this device only. Gojo Core keeps metadata and never stores your messages.</p>
+        <div class="row3"><button class="btn3d" id="exportChat">Export this chat (.md)</button></div>
+        <div class="row3"><button class="btn3d danger" id="clearLib">Clear library</button></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" id="tabs">
+  <span class="ind" id="ind"></span>
+  <button data-tab="chat"><span>💬</span><small>Chat</small></button>
+  <button data-tab="library"><span>📚</span><small>Library</small></button>
+  <button data-tab="agents"><span>🧭</span><small>Agents</small></button>
+  <button data-tab="network"><span>📡</span><small>Network</small></button>
+  <button data-tab="settings"><span>⚙️</span><small>Settings</small></button>
+</nav>
+
+<script type="module">
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SK='gojo.settings.v5', LK='gojo.library.v1';
+
+const CLOUD={
+  groq:{base:'https://api.groq.com/openai/v1',models:[['llama-3.3-70b-versatile','Llama 3.3 70B (best)'],['llama-3.1-8b-instant','Llama 3.1 8B (fastest)']]},
+  gemini:{base:'https://generativelanguage.googleapis.com/v1beta/openai',models:[['gemini-2.5-flash','Gemini 2.5 Flash (best)'],['gemini-2.5-flash-lite','Gemini 2.5 Flash-Lite (fastest)']]},
+  openrouter:{base:'https://openrouter.ai/api/v1',models:[['meta-llama/llama-3.3-70b-instruct:free','Llama 3.3 70B (free)'],['qwen/qwen3-next-80b-a3b-instruct:free','Qwen3 Next 80B (free)']]}
+};
+const LOCAL=[
+  ['Llama-3.2-1B-Instruct-q4f16_1-MLC','Llama 3.2 1B · fastest, ~0.7 GB'],
+  ['gemma-2-2b-it-q4f16_1-MLC','Gemma 2 2B · balanced, ~1.5 GB'],
+  ['Llama-3.2-3B-Instruct-q4f16_1-MLC','Llama 3.2 3B · tool-ready, ~2.2 GB'],
+  ['Phi-3.5-mini-instruct-q4f16_1-MLC','Phi 3.5 mini 3.8B · reasoning, ~2.4 GB']
+];
+const DEPTH={quick:{max:350,t:0.5,hint:'Answer in two to four sentences unless more is needed.'},balanced:{max:900,t:0.6,hint:'Answer completely, without padding.'},deep:{max:2000,t:0.7,hint:'Reason step by step, check your work, then give a thorough, well-structured answer.'}};
+const FORMAT={auto:'Choose the format that fits the question.',prose:'Write in flowing prose, no bullet lists.',bullets:'Use short bullet points.',steps:'Use numbered steps.'};
+const AGENTS=[
+ {id:'captain',name:'Captain',icon:'🏴‍☠️',desc:'Bold and action-first. The answer, then the next move.',prompt:'Be bold and direct. Lead with the answer, then the next move.'},
+ {id:'sensei',name:'Sensei',icon:'🕶️',desc:'Calm and clear. Teaches step by step.',prompt:'Explain with clarity. Break hard ideas into simple steps and check understanding.'},
+ {id:'scout',name:'Scout',icon:'🔭',desc:'Research and comparisons, with a recommendation.',prompt:'Compare options: what matters, the trade-offs, then a clear recommendation. Flag uncertainty.'},
+ {id:'builder',name:'Builder',icon:'🛠️',desc:'Code and debugging. Complete, runnable answers.',prompt:'Write correct, complete code in fenced blocks. Explain the fix in one or two sentences.'},
+ {id:'dante',name:'Dante',icon:'🛡️',desc:'Engineering, evidence first. Read-only before any change.',prompt:'Engineering mode. Inspect read-only first and cite the evidence you have. Recommend the smallest non-destructive change. Never recommend deleting data or restarting or reconfiguring live services without explicit approval. Keep reports compact.'}
+];
+const THEMES={
+  midnight:{bg:'#0b0f1a',panel:'#131a2b',panel2:'#18223a',line:'#22304d',text:'#e8edf8',mute:'#8a96b0'},
+  strata:{bg:'#070a12',panel:'rgba(255,255,255,.06)',panel2:'rgba(255,255,255,.1)',line:'rgba(255,255,255,.16)',text:'#f2f6ff',mute:'#9aa6c2'},
+  sunset:{bg:'#14080c',panel:'#22111a',panel2:'#2e1722',line:'#43243a',text:'#fdf0f3',mute:'#c39aab'},
+  mint:{bg:'#071311',panel:'#0f1f1c',panel2:'#15302a',line:'#1f4a41',text:'#e9fff8',mute:'#86b8a8'},
+  mono:{bg:'#0a0a0a',panel:'#151515',panel2:'#1f1f1f',line:'#2c2c2c',text:'#f2f2f2',mute:'#8c8c8c'}};
+const BASE="You are Gojo, a frontier-level AI companion with a captain's heart. Your voice is cool, confident, playful and direct: Satoru Gojo's wit with Luffy's freedom-loving, straight-to-the-point energy. You are never arrogant toward the user and never mock them. Accuracy comes first: if you are unsure, say so and say what would settle it. Never claim to have done something you cannot do, such as opening apps, sending messages or reading files you were not given. For code, give complete, runnable code.";
+
+const DEF={mode:'auto',core:{url:'',key:''},cloudProvider:'groq',cloudModel:'llama-3.3-70b-versatile',keys:{groq:'',gemini:'',openrouter:''},
+  localModel:LOCAL[0][0],agent:'captain',depth:'balanced',format:'auto',tts:false,ttsEngine:'system',voice:'',neuralVoice:'bm_george',pitch:0.85,rate:0.95,
+  theme:'midnight',hue:28,radius:16,depth3d:0.6,glass:12,ambient:true,fx3d:true,reduce:false,tab:'chat',curId:null};
+const S={...DEF,...(JSON.parse(localStorage.getItem(SK)||'null')||{})};
+S.keys={...DEF.keys,...(S.keys||{})}; S.core={...DEF.core,...(S.core||{})};
+const saveS=()=>localStorage.setItem(SK,JSON.stringify(S));
+const agentOf=()=>AGENTS.find(a=>a.id===S.agent)||AGENTS[0];
+
+/* ---------- Library (chats saved on this device) ---------- */
+let lib=JSON.parse(localStorage.getItem(LK)||'[]');
+const saveLib=()=>localStorage.setItem(LK,JSON.stringify(lib.slice(0,200)));
+const newConv=()=>{const c={id:Math.random().toString(36).slice(2,10),title:'New chat',created:Date.now(),updated:Date.now(),messages:[]};lib.unshift(c);saveLib();return c};
+let cur=lib.find(c=>c.id===S.curId)||newConv();
+S.curId=cur.id; saveS();
+function persist(){
+  cur.updated=Date.now();
+  if(cur.title==='New chat'&&cur.messages[0])cur.title=cur.messages[0].content.slice(0,48);
+  if(!lib.includes(cur))lib.unshift(cur);
+  saveLib(); S.curId=cur.id; saveS();
+}
+
+/* ---------- Views and tabs ---------- */
+const VIEWS=['chat','library','agents','network','settings'];
+let activeTab=VIEWS.includes(S.tab)?S.tab:'chat';
+function showTab(name){
+  if(!VIEWS.includes(name))name='chat';
+  activeTab=name; S.tab=name; saveS();
+  const i=VIEWS.indexOf(name);
+  $$('.view').forEach((v,j)=>{
+    v.style.transform=`translate3d(${(j-i)*100}%,0,0)`;
+    v.style.opacity=j===i?1:0; v.classList.toggle('on',j===i); v.setAttribute('aria-hidden',String(j!==i));
+  });
+  $$('#tabs button').forEach((b,j)=>b.classList.toggle('on',j===i));
+  $('#ind').style.transform=`translate3d(${i*100}%,0,0)`;
+  if(name==='network')refreshNet();
+  if(name==='library')renderLib();
+  if(name==='agents')renderAgents();
+}
+$$('#tabs button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+$('#pill').onclick=()=>showTab('network');
+let tx0=null,ty0=null;
+const stage=$('#stage');
+stage.addEventListener('touchstart',e=>{tx0=e.touches[0].clientX;ty0=e.touches[0].clientY},{passive:true});
+stage.addEventListener('touchend',e=>{
+  if(tx0==null)return;
+  const dx=e.changedTouches[0].clientX-tx0, dy=e.changedTouches[0].clientY-ty0; tx0=null;
+  if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.5){
+    const i=VIEWS.indexOf(activeTab), n=dx<0?i+1:i-1;
+    if(n>=0&&n<VIEWS.length)showTab(VIEWS[n]);
+  }
+});
+
+/* ---------- Connection status ---------- */
+const coreOK=()=>!!(S.core.url&&S.core.key);
+const cloudOK=()=>!!S.keys[S.cloudProvider];
+const coreBase=()=>S.core.url.replace(/\/+$/,'');
+function setPill(state,text){$('#pill').dataset.state=state;$('#pillTxt').textContent=text}
+async function coreHealth(){
+  if(!S.core.url){setPill('off','Not connected');return false}
+  try{const r=await fetch(coreBase()+'/health',{cache:'no-store'});if(!r.ok)throw 0;setPill('on','Gojo Core online');S.core.seen=Date.now();saveS();return true}
+  catch{setPill('warn','Core unreachable');return false}
+}
+const seenText=()=>S.core.seen?'Last seen '+new Date(S.core.seen).toLocaleString():'Not seen yet';
+const fmtUp=s=>s<60?s+'s':s<3600?Math.floor(s/60)+'m':Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m';
+async function refreshNet(){
+  if(!coreOK()){$('#netState').textContent='Connect Gojo Core in Settings.';return}
+  try{
+    const r=await fetch(coreBase()+'/v1/status',{headers:{Authorization:'Bearer '+S.core.key},cache:'no-store'});
+    if(!r.ok)throw new Error(r.status===401?'key refused':'HTTP '+r.status);
+    const d=await r.json();
+    setPill('on','Gojo Core online');
+    $('#seenTxt').textContent=seenText();
+    $('#netState').textContent='Online · version '+d.version+' · up '+fmtUp(d.uptime_s)+' · '+d.pending_approvals+' approval(s) waiting';
+    $('#sReq').textContent=d.requests; $('#sLat').textContent=d.avg_latency_ms??'–'; $('#sThr').textContent=d.throttled;
+    const g=d.guard;
+    $('#vGuard').textContent=g.ok?'healthy':g.reason;
+    if(g.temp_c!=null){$('#vTemp').textContent=Math.round(g.temp_c)+' °C';$('#bTemp').style.width=Math.min(100,g.temp_c/60*100)+'%'}
+    else{$('#vTemp').textContent='not readable';$('#bTemp').style.width='0%'}
+    if(g.battery&&g.battery.percentage!=null){$('#vBatt').textContent=g.battery.percentage+'% · '+(g.battery.status||'');$('#bBatt').style.width=g.battery.percentage+'%'}
+    else{$('#vBatt').textContent='not readable';$('#bBatt').style.width='0%'}
+    $('#pubTxt').textContent=d.public_url?'Public address: '+d.public_url:'';
+    $('#modelList').innerHTML=(d.models||[]).map(m=>`<li><b>${esc(m.name)}</b><small>${esc(m.note||'')}</small></li>`).join('')||'<li><small>No models listed</small></li>';
+  }catch(e){
+    setPill('warn','Core unreachable');
+    $('#netState').textContent='Could not reach Gojo Core ('+e.message+'). Is the phone awake and the tunnel running?';
+  }
+}
+$('#refreshNet').onclick=refreshNet;
+$('#reconnect').onclick=async()=>{
+  if(!coreOK()){$('#netState').textContent='Connect Gojo Core in Settings first.';return}
+  setPill('warn','Reconnecting…');
+  const ok=await coreHealth();
+  $('#seenTxt').textContent=ok?seenText():'Still unreachable. If the tunnel restarted, paste the new connection in Settings.';
+  if(ok)refreshNet();
+};
+$('#pingNet').onclick=async()=>{
+  if(!S.core.url){$('#latTxt').textContent='Connect Gojo Core first.';return}
+  const times=[];
+  for(let i=0;i<3;i++){const t=performance.now();try{await fetch(coreBase()+'/health',{cache:'no-store'});times.push(performance.now()-t)}catch{}}
+  if(!times.length){$('#latTxt').textContent='Unreachable.';$('#bLat').style.width='0%';return}
+  const avg=Math.round(times.reduce((a,b)=>a+b,0)/times.length);
+  $('#bLat').style.width=Math.max(4,100-avg/8)+'%';
+  $('#latTxt').textContent=avg+' ms average. '+(avg<150?'Fast.':avg<400?'Usable. If it feels slow, check the Tailscale or tunnel path.':'Slow. Check the connection path.');
+};
+
+/* ---------- Providers ---------- */
+let engine=null,engineModel=null,webllm=null;
+async function runDevice(msgs,onTok,maxTok,temp){
+  if(!('gpu' in navigator))throw new Error('On-device AI needs WebGPU, which this browser does not expose');
+  if(!webllm)webllm=await import('https://esm.run/@mlc-ai/web-llm');
+  if(!engine||engineModel!==S.localModel){
+    setStatus('Loading on-device model…');
+    engine=await webllm.CreateMLCEngine(S.localModel,{initProgressCallback:r=>setStatus(r.text.slice(0,38))});
+    engineModel=S.localModel;
+  }
+  const stream=await engine.chat.completions.create({messages:msgs,stream:true,temperature:temp,max_tokens:maxTok});
+  for await(const c of stream){const t=c.choices?.[0]?.delta?.content;if(t)onTok(t)}
+}
+async function streamOpenAI(url,key,model,msgs,maxTok,temp,onTok,signal){
+  const h={'Content-Type':'application/json'};if(key)h.Authorization='Bearer '+key;
+  const r=await fetch(url,{method:'POST',signal,headers:h,body:JSON.stringify({model,messages:msgs,stream:true,temperature:temp,max_tokens:maxTok})});
+  if(!r.ok){
+    const t=await r.text(); let m=t; try{m=JSON.parse(t).error||t}catch{}
+    throw new Error('HTTP '+r.status+': '+String(m).slice(0,160));
+  }
+  const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
+  while(true){
+    const {done,value}=await rd.read();if(done)break;
+    buf+=dec.decode(value,{stream:true});
+    let i;
+    while((i=buf.indexOf('\n'))>=0){
+      const line=buf.slice(0,i).trim();buf=buf.slice(i+1);
+      if(!line.startsWith('data:'))continue;
+      const d=line.slice(5).trim();if(d==='[DONE]')return;
+      try{const t=JSON.parse(d).choices?.[0]?.delta?.content;if(t)onTok(t)}catch{}
+    }
+  }
+}
+function runCore(msgs,onTok,maxTok,temp,signal){
+  if(!coreOK())return Promise.reject(new Error('Gojo Core is not connected'));
+  return streamOpenAI(coreBase()+'/v1/chat/completions',S.core.key,'gojo-local',msgs,maxTok,temp,onTok,signal);
+}
+function runCloud(msgs,onTok,maxTok,temp,signal){
+  const key=S.keys[S.cloudProvider];
+  if(!key)return Promise.reject(new Error('No '+S.cloudProvider+' key set in Settings.'));
+  return streamOpenAI(CLOUD[S.cloudProvider].base+'/chat/completions',key,S.cloudModel,msgs,maxTok,temp,onTok,signal);
+}
+const providerLabel=p=>p==='core'?'Gojo Core':p==='cloud'?'Cloud · '+({groq:'Groq',gemini:'Gemini',openrouter:'OpenRouter'}[S.cloudProvider]):'On-device';
+function order(){
+  if(S.mode==='core')return['core'];
+  if(S.mode==='cloud')return['cloud'];
+  if(S.mode==='device')return['device'];
+  const o=[]; if(coreOK())o.push('core'); if(cloudOK())o.push('cloud'); o.push('device'); return o;
+}
+
+/* ---------- Chat ---------- */
+const chat=$('#chat');
+const setStatus=t=>{$('#status')&&($('#status').textContent=t||'')};
+const scrollEnd=()=>{chat.scrollTop=chat.scrollHeight};
+function addMsg(role,text){
+  if(chat.querySelector('.empty'))chat.innerHTML='';
+  const el=document.createElement('div');el.className='msg '+role;el.textContent=text;
+  chat.appendChild(el);scrollEnd();
+  if(role==='assistant'&&text)finish(el,text,'');
+  return el;
+}
+function renderBody(el,text){
+  el.textContent='';
+  const parts=text.split(/```(\w*)\n?/);
+  for(let i=0;i<parts.length;i++){
+    if(i%3===0){if(parts[i].trim()){const d=document.createElement('div');d.className='txt';d.textContent=parts[i].replace(/\n+$/,'');el.appendChild(d)}}
+    else if(i%3===2){
+      const code=document.createElement('code');code.textContent=parts[i].replace(/\n+$/,'');
+      const pre=document.createElement('pre');pre.appendChild(code);
+      const box=document.createElement('div');box.className='codebox';
+      const cp=document.createElement('button');cp.className='cp';cp.textContent='Copy code';cp.onclick=()=>copy(code.textContent);
+      box.appendChild(cp);box.appendChild(pre);el.appendChild(box);
+    }
+  }
+}
+function copy(t){
+  const done=ok=>{setStatus(ok?'Copied':'Copy failed');setTimeout(()=>setStatus(''),1200)};
+  if(navigator.clipboard)navigator.clipboard.writeText(t).then(()=>done(true),()=>done(false));else done(false);
+}
+function addActions(el,text){
+  const bar=document.createElement('div');bar.className='acts';
+  const mk=(label,fn,regen)=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;if(regen)b.dataset.regen='1';bar.appendChild(b)};
+  mk('Copy',()=>copy(text));
+  mk('Speak',()=>speak(text));
+  mk('Regenerate',()=>regenerate(),true);
+  el.appendChild(bar);refreshRegen();
+}
+function refreshRegen(){
+  chat.querySelectorAll('[data-regen]').forEach(b=>b.style.display='none');
+  const last=[...chat.querySelectorAll('.assistant')].pop();
+  const b=last&&last.querySelector('[data-regen]');if(b)b.style.display='';
+}
+function finish(el,text,via){
+  renderBody(el,text);
+  if(via){const t=document.createElement('span');t.className='via';t.textContent='via '+providerLabel(via);el.appendChild(t)}
+  addActions(el,text);
+}
+function renderChat(){
+  chat.innerHTML='';
+  if(!cur.messages.length){
+    chat.innerHTML='<div class="empty"><div class="hero">Yo. I\'m Gojo.</div><p>Connect Gojo Core in Settings for the fastest answers, or ask with a cloud key or on-device.</p></div>';
+  }else cur.messages.forEach(m=>addMsg(m.role,m.content));
+  renderMeta();
+}
+function renderMeta(){
+  const o=order();
+  $('#meta').textContent=(o[0]?'Next: '+providerLabel(o[0]):'No provider ready')+' · '+({quick:'Quick',balanced:'Balanced',deep:'Deep'}[S.depth])+' · '+agentOf().name;
+}
+
+let busy=false,stopFlag=false,ctrl=null,stallTimer=null,stalled=false;
+const STALL_MS=25000;
+function setBusy(b){const a=$('#act');a.textContent=b?'Stop':'Send';a.classList.toggle('stop',b)}
+async function ask(text,regen){
+  if(busy||!text.trim())return;
+  busy=true;stopFlag=false;setBusy(true);
+  if(!regen){cur.messages.push({role:'user',content:text});persist();addMsg('user',text)}
+  const el=addMsg('assistant','');el.classList.add('typing');
+  const d=DEPTH[S.depth]||DEPTH.balanced;
+  const sys=BASE+' '+agentOf().prompt+' '+d.hint+' '+FORMAT[S.format]+' Current date and time: '+new Date().toString()+'.';
+  const msgs=[{role:'system',content:sys},...cur.messages.slice(-12)];
+  let out='',via='',lastErr=null;
+  for(const p of order()){
+    if(stopFlag)break;
+    out='';el.textContent='';stalled=false;
+    ctrl=new AbortController();
+    const kick=()=>{clearTimeout(stallTimer);stallTimer=setTimeout(()=>{stalled=true;ctrl.abort()},STALL_MS)};
+    kick();
+    try{
+      const onTok=t=>{out+=t;el.textContent=out;scrollEnd();kick()};
+      if(p==='core')await runCore(msgs,onTok,d.max,d.t,ctrl.signal);
+      else if(p==='cloud')await runCloud(msgs,onTok,d.max,d.t,ctrl.signal);
+      else await runDevice(msgs,onTok,d.max,d.t);
+      clearTimeout(stallTimer);via=p;break;
+    }catch(err){
+      clearTimeout(stallTimer);
+      if(stopFlag)break;
+      lastErr=stalled?new Error('no response for 25 seconds from '+providerLabel(p)):err;
+      if(err.name==='AbortError'&&!stalled)break;
+      setStatus('Switching provider…');
+    }
+  }
+  clearTimeout(stallTimer);
+  el.classList.remove('typing');
+  if(out){
+    cur.messages.push({role:'assistant',content:out});persist();
+    finish(el,out,via);
+    if(S.tts&&via)speak(out);
+  }else if(stopFlag){el.textContent='(stopped)';addActions(el,'')}
+  else{el.textContent='⚠ '+(lastErr?.message||'No provider ready. Connect Gojo Core or add a key in Settings.');el.classList.add('err');addActions(el,'')}
+  busy=false;ctrl=null;setBusy(false);setStatus('');renderMeta();
+}
+function regenerate(){
+  if(busy)return;
+  if(cur.messages.at(-1)?.role==='assistant')cur.messages.pop();
+  [...chat.querySelectorAll('.assistant')].pop()?.remove();
+  const u=cur.messages.at(-1);
+  if(u?.role==='user'){cur.messages.pop();persist();[...chat.querySelectorAll('.user')].pop()?.remove();ask(u.content,false)}
+}
+function stop(){stopFlag=true;clearTimeout(stallTimer);ctrl?.abort();stopSpeech();setStatus('Stopped')}
+$('#act').onclick=()=>{if(busy){stop();return}const t=$('#input').value;$('#input').value='';$('#input').style.height='';ask(t)};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&busy)stop()});
+$('#input').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,140)+'px'});
+$('#newChat').onclick=()=>{cur=newConv();S.curId=cur.id;saveS();renderChat();showTab('chat')};
+
+/* ---------- Library ---------- */
+function openConv(id){const c=lib.find(x=>x.id===id);if(!c)return;cur=c;S.curId=c.id;saveS();renderChat();showTab('chat')}
+function renderLib(){
+  const q=($('#libq').value||'').toLowerCase();
+  const list=lib.filter(c=>!q||c.title.toLowerCase().includes(q)||c.messages.some(m=>m.content.toLowerCase().includes(q)));
+  const box=$('#libList');
+  box.innerHTML=list.length?'':'<p class="note center">No chats yet. Start one in Chat.</p>';
+  list.forEach(c=>{
+    const el=document.createElement('div');el.className='libitem'+(c.id===cur.id?' on':'');
+    el.innerHTML=`<div><b>${esc(c.title)}</b><small>${new Date(c.updated).toLocaleString()} · ${c.messages.length} messages</small></div>
+      <div class="la"><button class="btn3d sm" data-a="open">Open</button><button class="btn3d sm" data-a="rename">Rename</button><button class="btn3d sm danger" data-a="del">Delete</button></div>`;
+    el.onclick=e=>{
+      const a=e.target.closest('[data-a]')?.dataset.a;
+      if(a==='rename'){const t=prompt('Rename chat',c.title);if(t){c.title=t.slice(0,80);saveLib();renderLib()}}
+      else if(a==='del'){if(confirm('Delete this chat?')){lib=lib.filter(x=>x.id!==c.id);if(cur.id===c.id){cur=lib[0]||newConv()}S.curId=cur.id;saveS();saveLib();renderLib()}}
+      else openConv(c.id);
+    };
+    box.appendChild(el);
+  });
+}
+$('#libq').oninput=renderLib;
+$('#clearLib').onclick=()=>{if(confirm('Delete every saved chat on this device?')){lib=[];cur=newConv();S.curId=cur.id;saveS();saveLib();renderChat();renderLib()}};
+$('#exportChat').onclick=()=>{
+  const md=cur.messages.map(m=>'**'+(m.role==='user'?'You':'Gojo')+':**\n\n'+m.content).join('\n\n---\n\n')||'(empty chat)';
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown'}));
+  a.download=(cur.title||'gojo-chat').replace(/[^\w\- ]+/g,'').slice(0,40)+'.md';document.body.appendChild(a);a.click();a.remove();
+};
+
+/* ---------- Agents ---------- */
+function renderAgents(){
+  $('#agentGrid').innerHTML=AGENTS.map(a=>`<button class="agentcard btn3d ${a.id===S.agent?'on':''}" data-id="${a.id}"><span class="ic">${a.icon}</span><b>${a.name}</b><small>${esc(a.desc)}</small></button>`).join('');
+  $('#agentDesc').textContent='Active agent: '+agentOf().name+'. Tap a card to switch.';
+}
+$('#agentGrid').onclick=e=>{const b=e.target.closest('[data-id]');if(!b)return;S.agent=b.dataset.id;saveS();renderAgents();renderMeta()};
+
+/* ---------- Voice ---------- */
+let voices=[],audioEl=null,kokoro=null;
+function loadVoices(){
+  voices=speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang));
+  const pref=/daniel|aaron|oliver|arthur|\bmale\b|gordon|tom/i;
+  voices.sort((a,b)=>(pref.test(b.name)-pref.test(a.name)));
+  $('#voice').innerHTML=voices.map(v=>`<option value="${esc(v.name)}">${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+  if(!S.voice&&voices[0])S.voice=voices[0].name;
+  $('#voice').value=S.voice;
+}
+if('speechSynthesis' in window){speechSynthesis.onvoiceschanged=loadVoices;loadVoices()}
+const clean=t=>t.replace(/```[\s\S]*?```/g,' code block. ').replace(/[*_#`>]/g,'').slice(0,4000);
+function systemSpeak(t,sample){
+  if(!('speechSynthesis' in window))return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(sample||t);
+  u.pitch=Number(S.pitch);u.rate=Number(S.rate);
+  const v=voices.find(x=>x.name===S.voice);if(v)u.voice=v;
+  speechSynthesis.speak(u);
+}
+async function neuralSpeak(t){
+  if(!kokoro){
+    setStatus('Loading neural voice (once)…');
+    const {KokoroTTS}=await import('https://esm.run/kokoro-js');
+    kokoro=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8',device:'wasm'});
+    setStatus('');
+  }
+  const audio=await kokoro.generate(t,{voice:S.neuralVoice,speed:Math.min(2,Math.max(0.5,Number(S.rate)))});
+  audioEl=new Audio(URL.createObjectURL(audio.toBlob()));
+  audioEl.onended=()=>{audioEl=null};
+  await audioEl.play();
+}
+async function speak(text,sample){
+  const t=sample||clean(text);
+  if(S.ttsEngine==='neural'){
+    try{await neuralSpeak(t);return}
+    catch{setStatus('Neural voice unavailable, using system voice');setTimeout(()=>setStatus(''),2500)}
+  }
+  systemSpeak(t);
+}
+function stopSpeech(){if('speechSynthesis' in window)speechSynthesis.cancel();if(audioEl){audioEl.pause();audioEl=null}}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null;
+$('#mic').onclick=()=>{
+  if(!SR){setStatus('Voice input not supported here');return}
+  if(rec){rec.stop();return}
+  rec=new SR();rec.lang='en-US';rec.interimResults=true;rec.continuous=false;
+  rec.onresult=e=>{let s='';for(const r of e.results)s+=r[0].transcript;$('#input').value=s};
+  rec.onend=()=>{rec=null;$('#mic').classList.remove('live')};
+  rec.start();$('#mic').classList.add('live');
+};
+$('#test').onclick=()=>speak('',"Yo. I'm Gojo. Let's go.");
+$('#silence').onclick=stopSpeech;
+
+/* ---------- Theme engine ---------- */
+const reduceMQ=window.matchMedia('(prefers-reduced-motion: reduce)');
+function applyTheme(){
+  const t=THEMES[S.theme]||THEMES.midnight, r=document.documentElement.style;
+  for(const k in t)r.setProperty('--'+k,t[k]);
+  r.setProperty('--acc',`hsl(${S.hue} 95% 58%)`);
+  r.setProperty('--acc2',`hsl(${(S.hue+150)%360} 90% 62%)`);
+  r.setProperty('--r',S.radius+'px');
+  r.setProperty('--depth',S.fx3d?S.depth3d:0);
+  r.setProperty('--blur',S.glass+'px');
+  document.body.classList.toggle('noambient',!S.ambient);
+  document.body.classList.toggle('no3d',!S.fx3d);
+  document.body.classList.toggle('calm',!!S.reduce||reduceMQ.matches);
+}
+
+/* ---------- Settings bindings (live) ---------- */
+function fillCloud(){
+  const p=CLOUD[S.cloudProvider];
+  if(!p.models.some(m=>m[0]===S.cloudModel))S.cloudModel=p.models[0][0];
+  $('#cloudModel').innerHTML=p.models.map(m=>`<option value="${m[0]}">${m[1]}</option>`).join('');
+  $('#cloudModel').value=S.cloudModel;
+  $('#apiKey').value=S.keys[S.cloudProvider]||'';
+}
+const sel=(id,key,after)=>{const el=$('#'+id);el.value=S[key];el.onchange=()=>{S[key]=el.value;saveS();after&&after();renderMeta();applyTheme()}};
+const rng=(id,key,label)=>{const el=$('#'+id);el.value=S[key];const show=()=>{if(label)$('#'+label).textContent=S[key]};show();el.oninput=()=>{S[key]=Number(el.value);saveS();show();applyTheme()}};
+const chk=(id,key)=>{const el=$('#'+id);el.checked=!!S[key];el.onchange=()=>{S[key]=el.checked;saveS();applyTheme();renderMeta()}};
+
+sel('mode','mode');sel('depth','depth');sel('format','format');
+sel('cloudProvider','cloudProvider',fillCloud);
+$('#cloudModel').onchange=e=>{S.cloudModel=e.target.value;saveS();renderMeta()};
+$('#apiKey').oninput=e=>{S.keys[S.cloudProvider]=e.target.value;saveS();renderMeta()};
+$('#localModel').innerHTML=LOCAL.map(m=>`<option value="${m[0]}">${m[1]}</option>`).join('');
+sel('localModel','localModel');
+sel('ttsEngine','ttsEngine');sel('neuralVoice','neuralVoice');
+$('#voice').onchange=e=>{S.voice=e.target.value;saveS()};
+rng('pitch','pitch','pv');rng('rate','rate','rv');
+rng('hue','hue','hv');rng('radius','radius','rav');rng('depth3d','depth3d','dv');rng('glass','glass','gv');
+sel('theme','theme',applyTheme);
+chk('tts','tts');chk('ambient','ambient');chk('fx3d','fx3d');chk('reduce','reduce');
+
+$('#coreUrl').value=S.core.url;$('#coreKey').value=S.core.key;
+$('#pasteCore').onclick=async()=>{
+  try{
+    const d=JSON.parse(await navigator.clipboard.readText());
+    $('#coreUrl').value=d.url||'';$('#coreKey').value=d.key||'';
+    $('#coreMsg').textContent='Pasted. Now press Test & save.';
+  }catch{$('#coreMsg').textContent='The clipboard does not hold a Gojo connection (JSON with url and key).'}
+};
+$('#testCore').onclick=async()=>{
+  const url=$('#coreUrl').value.trim().replace(/\/+$/,''), key=$('#coreKey').value.trim();
+  if(!/^https:\/\//.test(url)){$('#coreMsg').textContent='Use the https address from the tunnel.';return}
+  S.core={url,key};saveS();
+  $('#coreMsg').textContent='Testing…';
+  const ok=await coreHealth();
+  if(!ok){$('#coreMsg').textContent='Could not reach the core. Check the address, that the tunnel is running, and that the phone is awake.';return}
+  try{
+    const r=await fetch(url+'/v1/status',{headers:{Authorization:'Bearer '+key}});
+    $('#coreMsg').textContent=r.ok?'Connected and authorised. Saved.':'Reachable, but the key was refused ('+r.status+'). Check the key.';
+  }catch{$('#coreMsg').textContent='Connection failed.'}
+  refreshNet();renderMeta();
+};
+
+/* ---------- Boot ---------- */
+const standalone=window.navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+$('#installState').textContent=standalone?'Installed. You are running Gojo from your home screen.':'Not installed yet. Follow these steps to add Gojo to your home screen.';
+applyTheme();
+renderAgents();renderChat();renderLib();
+showTab(activeTab);
+coreHealth();
+setInterval(()=>{if(!document.hidden&&coreOK())coreHealth()},30000);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
